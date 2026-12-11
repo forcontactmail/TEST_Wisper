@@ -12,16 +12,13 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import kotlin.math.sqrt
 
 private const val SAMPLE_RATE = 16_000
-private const val MODEL_NAME = "ggml-tiny.bin"
-private const val MODEL_URL =
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin?download=true"
-private const val MODEL_SHA1 = "bd577a113a864445d4c299885e0cb97d4ba92b5f"
+private const val MODEL_NAME = "ggml-base.bin"
+private const val MODEL_ASSET_PATH = "whisper/$MODEL_NAME"
+private const val MODEL_SHA1 = "465707469ff3a37a2b9b8d8f89f2f99de7299dac"
 private const val TARGET_PHRASE =
     "The reference letter lay between Maya’s elbow and a cup of cold tea"
 private const val REQUEST_MICROPHONE = 1
@@ -61,7 +58,7 @@ class MainActivity : Activity() {
             addView(status.apply { setPadding(0, padding, 0, padding) })
             addView(result)
         })
-        status.text = "The Whisper model downloads on first use (about 75 MB)."
+        status.text = "Whisper Base is bundled in the app (about 142 MiB)."
     }
 
     private fun requestAndRecognize() {
@@ -173,25 +170,17 @@ class MainActivity : Activity() {
     private fun installModel(): String {
         val target = File(filesDir, MODEL_NAME)
         if (target.isFile && sha1(target) == MODEL_SHA1) return target.absolutePath
-        runOnUiThread { status.text = "Downloading the Whisper model…" }
+        runOnUiThread { status.text = "Preparing the bundled Whisper Base model…" }
         val temporary = File(filesDir, "$MODEL_NAME.part")
         try {
-            val connection = URL(MODEL_URL).openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = 20_000
-                connection.readTimeout = 60_000
-                connection.instanceFollowRedirects = true
-                check(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                    "Model download failed (HTTP ${connection.responseCode})."
-                }
-                connection.inputStream.use { input ->
-                    temporary.outputStream().buffered().use { output -> input.copyTo(output) }
-                }
-            } finally {
-                connection.disconnect()
+            assets.open(MODEL_ASSET_PATH).use { input ->
+                temporary.outputStream().buffered().use { output -> input.copyTo(output) }
             }
             check(temporary.length() >= MINIMUM_MODEL_BYTES && sha1(temporary) == MODEL_SHA1) {
-                "The downloaded Whisper model failed its integrity check."
+                "The bundled Whisper Base model failed its integrity check."
+            }
+            if (target.exists()) check(target.delete()) {
+                "Could not replace the existing Whisper model."
             }
             check(temporary.renameTo(target)) { "Could not install the Whisper model." }
             return target.absolutePath
@@ -217,7 +206,7 @@ class MainActivity : Activity() {
         const val MAX_RECORDING_SECONDS = 12
         const val SILENCE_SECONDS = 1
         const val SPEECH_RMS_THRESHOLD = 600.0
-        const val MINIMUM_MODEL_BYTES = 70L * 1024 * 1024
+        const val MINIMUM_MODEL_BYTES = 140L * 1024 * 1024
     }
 }
 
