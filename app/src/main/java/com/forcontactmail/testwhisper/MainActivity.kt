@@ -28,6 +28,8 @@ class MainActivity : Activity() {
     private lateinit var result: TextView
     private lateinit var listenButton: Button
     @Volatile private var busy = false
+    @Volatile private var recordingAudio = false
+    @Volatile private var stopRequested = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,7 +41,9 @@ class MainActivity : Activity() {
         }
         listenButton = Button(this).apply {
             text = "Recognize phrase"
-            setOnClickListener { requestAndRecognize() }
+            setOnClickListener {
+                if (recordingAudio) requestStopRecording() else requestAndRecognize()
+            }
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -68,10 +72,18 @@ class MainActivity : Activity() {
             return
         }
         busy = true
+        stopRequested = false
+        listenButton.text = "Preparing…"
         listenButton.isEnabled = false
         result.text = ""
         status.text = "Preparing the Whisper model…"
         Thread({ recognize() }, "whisper-recognition").start()
+    }
+
+    private fun requestStopRecording() {
+        stopRequested = true
+        listenButton.isEnabled = false
+        status.text = "Finishing recording…"
     }
 
     override fun onRequestPermissionsResult(
@@ -99,7 +111,11 @@ class MainActivity : Activity() {
             val audio = recordAudio { activeRecorder ->
                 recorder = activeRecorder
             }
-            runOnUiThread { status.text = "Transcribing locally with Whisper…" }
+            runOnUiThread {
+                listenButton.text = "Recognize phrase"
+                listenButton.isEnabled = false
+                status.text = "Transcribing locally with Whisper…"
+            }
             val text = engine.transcribe(audio)
             runOnUiThread {
                 result.text = text.ifBlank { "No speech recognized." }
@@ -114,7 +130,11 @@ class MainActivity : Activity() {
             }
             engine.close()
             busy = false
-            runOnUiThread { listenButton.isEnabled = true }
+            recordingAudio = false
+            runOnUiThread {
+                listenButton.text = "Recognize phrase"
+                listenButton.isEnabled = true
+            }
         }
     }
 
@@ -137,34 +157,47 @@ class MainActivity : Activity() {
             "Could not initialize the microphone."
         }
         activeRecorder.startRecording()
-        val buffer = ShortArray(2_048)
-        val samples = ArrayList<Float>(SAMPLE_RATE * MAX_RECORDING_SECONDS)
-        var speechDetected = false
-        var silenceSamples = 0
-        val stopAfterSilence = SAMPLE_RATE * SILENCE_SECONDS
-        val maxSamples = SAMPLE_RATE * MAX_RECORDING_SECONDS
-        while (samples.size < maxSamples) {
-            val count = activeRecorder.read(buffer, 0, buffer.size)
-            check(count > 0) { "Could not read audio from the microphone." }
-            var squareSum = 0.0
-            for (index in 0 until count) {
-                val sample = buffer[index]
-                samples.add(sample / Short.MAX_VALUE.toFloat())
-                squareSum += sample.toDouble() * sample
+        recordingAudio = true
+        runOnUiThread {
+            listenButton.text = "Stop"
+            listenButton.isEnabled = true
+            status.text = "Listening — say the phrase, then tap Stop or pause."
+        }
+        try {
+            val buffer = ShortArray(2_048)
+            val samples = ArrayList<Float>(SAMPLE_RATE * MAX_RECORDING_SECONDS)
+            var speechDetected = false
+            var silenceSamples = 0
+            val stopAfterSilence = SAMPLE_RATE * SILENCE_SECONDS
+            val maxSamples = SAMPLE_RATE * MAX_RECORDING_SECONDS
+            while (samples.size < maxSamples && !stopRequested) {
+                val count = activeRecorder.read(buffer, 0, buffer.size)
+                check(count > 0) { "Could not read audio from the microphone." }
+                var squareSum = 0.0
+                for (index in 0 until count) {
+                    val sample = buffer[index]
+                    samples.add(sample / Short.MAX_VALUE.toFloat())
+                    squareSum += sample.toDouble() * sample
+                }
+                val rms = sqrt(squareSum / count)
+                if (rms >= SPEECH_RMS_THRESHOLD) {
+                    speechDetected = true
+                    silenceSamples = 0
+                } else if (speechDetected) {
+                    silenceSamples += count
+                    if (silenceSamples >= stopAfterSilence) break
+                }
             }
-            val rms = sqrt(squareSum / count)
-            if (rms >= SPEECH_RMS_THRESHOLD) {
-                speechDetected = true
-                silenceSamples = 0
-            } else if (speechDetected) {
-                silenceSamples += count
-                if (silenceSamples >= stopAfterSilence) break
+            check(speechDetected) { "No speech detected. Please try again." }
+            activeRecorder.stop()
+            while (samples.lastOrNull() == 0f) samples.removeAt(samples.lastIndex)
+            return samples.toFloatArray()
+        } finally {
+            recordingAudio = false
+            if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                activeRecorder.stop()
             }
         }
-        check(speechDetected) { "No speech detected. Please try again." }
-        activeRecorder.stop()
-        while (samples.lastOrNull() == 0f) samples.removeAt(samples.lastIndex)
-        return samples.toFloatArray()
     }
 
     private fun installModel(): String {
@@ -203,8 +236,8 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        const val MAX_RECORDING_SECONDS = 12
-        const val SILENCE_SECONDS = 1
+        const val MAX_RECORDING_SECONDS = 20
+        const val SILENCE_SECONDS = 2
         const val SPEECH_RMS_THRESHOLD = 600.0
         const val MINIMUM_MODEL_BYTES = 140L * 1024 * 1024
     }

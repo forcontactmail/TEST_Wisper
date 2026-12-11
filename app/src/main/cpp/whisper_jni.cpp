@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <algorithm>
+#include <cctype>
 #include <string>
 #include <thread>
 
@@ -80,7 +81,6 @@ Java_com_forcontactmail_testwhisper_WhisperEngine_nativeTranscribe(
     params.no_context = true;
     params.no_timestamps = true;
     params.suppress_nst = true;
-    params.single_segment = true;
     params.max_tokens = 128;
     params.temperature_inc = 0.0f;
     params.greedy.best_of = 1;
@@ -97,7 +97,14 @@ Java_com_forcontactmail_testwhisper_WhisperEngine_nativeTranscribe(
 
     std::string text;
     for (int i = 0; i < whisper_full_n_segments(context); ++i) {
-        text += whisper_full_get_segment_text(context, i);
+        const char *segmentText = whisper_full_get_segment_text(context, i);
+        if (segmentText == nullptr || segmentText[0] == '\0') continue;
+        if (!text.empty() &&
+            !std::isspace(static_cast<unsigned char>(text.back())) &&
+            !std::isspace(static_cast<unsigned char>(segmentText[0]))) {
+            text.push_back(' ');
+        }
+        text += segmentText;
     }
     return env->NewStringUTF(text.c_str());
 }

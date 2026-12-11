@@ -14,4 +14,4 @@ Open the project in Android Studio or run:
 bash gradlew :app:assembleDebug
 ```
 
-The build downloads the multilingual Base model and verifies its SHA-1 before packaging; the native build also fetches whisper.cpp, so a first build needs network access. Install `app/build/outputs/apk/debug/app-debug.apk`, grant microphone access, tap **Recognize phrase**, and say the sentence. The recognized text appears on screen.
+The build downloads the multilingual Base model and verifies its SHA-1 before packaging; the native build also fetches whisper.cpp, so a first build needs network access. Install `app/build/outputs/apk/debug/app-debug.apk`, grant microphone access, and tap **Recognize phrase**. Recording stops after 2 seconds of silence or 20 seconds total; tap **Stop** to finish earlier. The recognized text appears on screen.
